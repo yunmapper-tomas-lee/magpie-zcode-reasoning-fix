@@ -1,0 +1,38 @@
+{
+  "name": "magpie-zcode-reasoning-fix",
+  "version": "1.0.0",
+  "description": "Magpie gateway middleware: normalize the Responses-style `reasoning` object to `reasoning_effort` for Chat Completions upstreams that reject `reasoning`.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./server": "./index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "middleware",
+    "reasoning",
+    "reasoning_effort",
+    "zcode",
+    "openai-compatible"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "magpie": {
+    "name": "ZCode Reasoning Fix",
+    "summary": {
+      "en": "Gateway middleware that normalizes the Responses-style `reasoning` object to `reasoning_effort` for Chat Completions upstreams that reject `reasoning`.",
+      "zh": "网关中间件：把 Responses 风格的 `reasoning` 对象归一化为 `reasoning_effort`，避免只认 `reasoning_effort` 的上游（如 ZCode）返回 400。"
+    },
+    "icon": "icon.svg"
+  }
+}
