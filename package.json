@@ -1,7 +1,7 @@
 {
   "name": "magpie-zcode-reasoning-fix",
-  "version": "1.2.0",
-  "description": "Magpie gateway middleware: normalize the Responses-style `reasoning` object to `reasoning_effort`, and force `stream` for SSE-only models (DevEco) that reject non-streaming requests.",
+  "version": "1.3.0",
+  "description": "Magpie gateway middleware: normalize the Responses-style `reasoning` object to `reasoning_effort` (fixes ZCode's 400). It never touches `stream` — SSE-only upstreams are handled by the provider plugin.",
   "type": "module",
   "main": "./index.mjs",
   "exports": {
@@ -25,8 +25,6 @@
     "reasoning_effort",
     "zcode",
     "deveco",
-    "sse",
-    "stream",
     "openai-compatible"
   ],
   "license": "MIT",
@@ -37,13 +35,11 @@
     "name": "ZCode Reasoning Fix",
     "middleware": "./index.mjs",
     "summary": {
-      "en": "Gateway middleware: normalizes the Responses-style `reasoning` object to `reasoning_effort` (fixes ZCode's 400) and forces `stream` for SSE-only models (DevEco's 406).",
-      "zh": "网关中间件：把 Responses 风格的 `reasoning` 对象归一化为 `reasoning_effort`（修复 ZCode 的 400），并为只允许 SSE 的模型（如 DevEco）强制 `stream:true`（修复 406）。"
+      "en": "Gateway middleware: normalizes the Responses-style `reasoning` object to `reasoning_effort`, fixing ZCode's 400. Leaves `stream` alone.",
+      "zh": "网关中间件：把 Responses 风格的 `reasoning` 对象归一化为 `reasoning_effort`，修复 ZCode 的 400。不碰 `stream`。"
     },
     "icon": "icon.svg",
     "options": {
-      "sseOnly": ["deveco-code"],
-      "streamTier": "both",
       "reasoningEffort": "high"
     }
   }
