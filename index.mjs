@@ -20,26 +20,29 @@
  *
  *     406: Accept application/json is not supported
  *
- *   For a model matching `sseOnly`, the upstream request is given
- *   `stream: true`. Two placements, because they mean different things:
+ *   For a model matching `sseOnly`, the request is given `stream: true`.
+ *   Where it is set decides what the caller sees:
  *
- *   - onProvider — every try's own body, just before it is sent upstream.
- *     The caller's own reply shape is untouched, so a caller that asked for
- *     one JSON body still gets one: magpie assembles it (as it does for its
- *     other SSE-only accounts). This is the tier's default.
  *   - onRequest — the agent's body, so the caller is told to read a stream.
- *     Use it only for clients that follow the stream themselves; a client
- *     that asked for one JSON body then receives `text/event-stream`.
+ *     Default, because magpie aggregates an SSE reply into one JSON body only
+ *     for the Responses API: a Chat Completions caller that asked for one
+ *     body would otherwise be handed `text/event-stream` while magpie itself
+ *     still treats the turn as non-streamed.
+ *   - onProvider — each try's own body, just before it goes upstream. The
+ *     caller's reply shape is untouched; right only where the reply is
+ *     gathered anyway (magpie's `gathers`, Responses protocol) or the
+ *     upstream is not the one the caller talks to.
  *
- *   A middleware cannot re-frame a reply itself: `onEvent` replaces or drops
- *   single SSE events while the reply still streams, and `onResponse` is only
- *   called for a reply that is already one JSON body. Hence "upstream": the
- *   aggregation stays magpie's job.
+ *   `both` sets it in both places, `off` in neither (tier 1 only).
+ *
+ *   A middleware cannot aggregate an SSE reply itself: `onEvent` replaces or
+ *   drops single events while the reply still streams, and `onResponse` is
+ *   only called for a reply that is already one JSON body.
  *
  * Options (magpie plugin options <name> '<json>'):
- *   sseOnly        string[] | string   model patterns, case-insensitive
+ *   sseOnly         string[] | string  model patterns, case-insensitive
  *                                      substring match; default ["deveco-code"]
- *   streamTier     "upstream" | "both" | "off"   default "upstream"
+ *   streamTier      "both" | "upstream" | "off"   default "both"
  *   reasoningEffort string             effort to set when the body has none
  *
  * Hooks are side-effect free in spirit: they mutate and return the body
@@ -47,8 +50,8 @@
  */
 
 const DEFAULT_SSE_ONLY = ["deveco-code"];
-const DEFAULT_TIER = "upstream";
-const TIERS = ["upstream", "both", "off"];
+const DEFAULT_TIER = "both";
+const TIERS = ["both", "upstream", "off"];
 
 function isChatCompletions(body) {
   return !!body && typeof body === "object" && Array.isArray(body.messages);
@@ -68,11 +71,28 @@ export function config(ctx) {
   return { sseOnly, tier, effort };
 }
 
-/** sseOnlyModel is the first pattern the body's model matches, or "". */
-function sseOnlyModel(body, sseOnly) {
-  const model = typeof body.model === "string" ? body.model.toLowerCase() : "";
-  if (!model) return "";
-  return sseOnly.find((p) => model.includes(p)) || "";
+/**
+ * names are every model string this body could be known by: the body's own
+ * `model`, and on a try the provider's, which magpie has usually rewritten
+ * to the upstream's own id by the time `onProvider` runs (`deveco-code/…`
+ * becomes `DeepSeek-V4.1-Flash-1017`).
+ */
+function names(body, ctx) {
+  const out = [];
+  if (typeof body.model === "string") out.push(body.model);
+  const p = ctx && ctx.provider;
+  if (p && typeof p === "object") {
+    for (const k of ["model", "id", "name"]) {
+      if (typeof p[k] === "string") out.push(p[k]);
+    }
+  }
+  return out.map((s) => s.toLowerCase());
+}
+
+/** sseOnlyHit is whether any name of this request matches the list. */
+function sseOnlyHit(body, ctx, sseOnly) {
+  const all = names(body, ctx);
+  return all.some((m) => m && sseOnly.some((p) => m.includes(p)));
 }
 
 /** normalizeReasoning flattens `reasoning` into `reasoning_effort`. */
@@ -95,14 +115,14 @@ function normalizeReasoning(body, fallback) {
 }
 
 /**
- * streamFirst makes the body ask for a stream when its model is SSE-only.
- * `downstream` is whether this body is the caller's own (onRequest) rather
- * than one try's (onProvider).
+ * streamFirst makes the body ask for a stream when this request is for an
+ * SSE-only model. `downstream` is whether this body is the caller's own
+ * (onRequest) rather than one try's (onProvider).
  */
-function streamFirst(body, cfg, downstream) {
-  if (cfg.tier === "off") return body;
-  if (cfg.tier === "upstream" && downstream) return body;
-  if (!sseOnlyModel(body, cfg.sseOnly)) return body;
+function streamFirst(body, ctx, cfg, downstream) {
+  const want = downstream ? cfg.tier === "both" : cfg.tier !== "off";
+  if (!want) return body;
+  if (!sseOnlyHit(body, ctx, cfg.sseOnly)) return body;
   body.stream = true;
   return body;
 }
@@ -112,7 +132,7 @@ export function onRequest(body, ctx) {
   if (!isChatCompletions(body)) return body;
   const cfg = config(ctx);
   normalizeReasoning(body, cfg.effort);
-  return streamFirst(body, cfg, true);
+  return streamFirst(body, ctx, cfg, true);
 }
 
 /** onProvider sees each try's body, just before it goes upstream. */
@@ -120,7 +140,7 @@ export function onProvider(body, ctx) {
   if (!isChatCompletions(body)) return body;
   const cfg = config(ctx);
   normalizeReasoning(body, cfg.effort);
-  return streamFirst(body, cfg, false);
+  return streamFirst(body, ctx, cfg, false);
 }
 
 export default { onRequest, onProvider };
